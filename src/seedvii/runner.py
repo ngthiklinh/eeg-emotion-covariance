@@ -35,7 +35,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .config import (ALIGN_KINDS, CELL_DOC, CELLS, MAX_EPOCHS, NORMALIZERS, N_LOCO_ROUNDS,
+from .config import (WINDOW_SELECTS, ALIGN_KINDS, CELL_DOC, CELLS, MAX_EPOCHS, NORMALIZERS, N_LOCO_ROUNDS,
                      EYE_DIM_GROUPS, GRAD_CLIP, N_VAL_SUBJECTS, SWEEP_METHODS,
                      WARMUP_EPOCHS, HP_GRIDS, hp_grid, hp_key)
 from .data import load_all
@@ -133,6 +133,9 @@ class Job:
     #: Which registered dataset (seedvii.datasets). Last, for the same
     #: positional-construction reason given at rgnn_l1.
     dataset: str = "seedvii"
+    #: PREREG A9, Part 3; see config.WINDOW_SELECTS. After ``dataset`` for the
+    #: positional-construction reason given at rgnn_l1.
+    window_select: str = "all:all"
 
     def id(self, fold_key: str) -> str:
         hp = "-" if self.method == "knn" else hp_key(hp_grid(self.hp_grid_name)[self.hp_pos])
@@ -231,6 +234,8 @@ class Job:
             base = f"{base}|in{self.input_noise:g}"
         if self.channel_dropout:
             base = f"{base}|cd{self.channel_dropout:g}"
+        if self.window_select != "all:all":
+            base = f"{base}|ws{self.window_select.replace(':', '-')}"
         return base
 
 
@@ -279,7 +284,8 @@ def enumerate_jobs(*, cells: Sequence[str], methods_per_cell: Dict[str, Sequence
                    sd_mode: str = "full",
                    hp_grid_name: str = "paper",
                    align: str = "none",
-                   dataset: str = "seedvii") -> List[Job]:
+                   dataset: str = "seedvii",
+                   window_select: str = "all:all") -> List[Job]:
     """Enumerate jobs **fold-major**, so a partial run is still analysable.
 
     Cell-outermost ordering finishes all 4320 S3p jobs before the first S4 job.
@@ -330,7 +336,7 @@ def enumerate_jobs(*, cells: Sequence[str], methods_per_cell: Dict[str, Sequence
                                             stim_disentangle, sd_mode,
                                             hp_grid_name, align,
                                             rgnn_l1, rgnn_delta, hcnn_band,
-                                            dataset))
+                                            dataset, window_select=window_select))
     return jobs
 
 
@@ -585,6 +591,7 @@ def config_for_job(job: Job, args, device: str) -> "TrainConfig":
         rgnn_l1=job.rgnn_l1,
         rgnn_delta=job.rgnn_delta,
         hcnn_band=job.hcnn_band,
+        window_select=job.window_select,
         # RGNN reads the same file as the spatial prior, for its graph rather
         # than for an attention bias, and without setting --spatial-prior.
         montage_path=(os.path.join(getattr(args, "data_dir", "") or "",
@@ -772,6 +779,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                         "on these continuous labels. ANY positive value removes "
                         "the neutral class, whose intensity is NaN, so the task "
                         "becomes 6-way and chance moves to 16.67%%.")
+    p.add_argument("--window-select", default="all:all", choices=list(WINDOW_SELECTS),
+                   help="PREREG A9, Part 3: '<train>:<test>' window selection by "
+                        "position within each clip (all, last7, spread7). "
+                        "Validation follows the training rule.")
     p.add_argument("--intensity-scope", default="both", choices=["both", "train"],
                    help="'both' filters train/val/test, reproducing the paper's "
                         "procedure but changing the task. 'train' leaves the "
@@ -1187,7 +1198,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                           sd_mode=args.sd_mode,
                           hp_grid_name=args.hp_grid,
                           align=args.align,
-                          dataset=args.dataset)
+                          dataset=args.dataset,
+                          window_select=getattr(args, "window_select", "all:all"))
     jobs = subsample_jobs(jobs, args.limit)
     # Checked here, before any worker starts, rather than failing every job one
     # by one: each of these combinations would otherwise record a job_id that

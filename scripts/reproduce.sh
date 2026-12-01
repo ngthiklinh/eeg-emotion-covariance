@@ -24,9 +24,16 @@
 #   port-pair       Table 1 and Fig. 3, FACED and EmoEEG-MC: S3p and S4 at FROZEN.md
 #   ablation        Table 2: fixed configuration 9, controls and band subsets
 #   models          Table 3: linear probe, Transformer, GCNCA
-#   channel-drop    Table 5: frontal / temporal electrodes removed
-#   why             Table 6 (RQ4): crop, montage, both, 20-subject draws
+#   channel-drop    Table 4: frontal / temporal electrodes removed
+#   why             Table 7 (RQ2): crop, montage, both, 20-subject draws
 #   profile         Supplementary: windows per clip, effective rank
+#   a9-norm         Amendment A9 part 1: S3p/S4 with the normaliser fitted on
+#                   training clips only (all datasets) and fit_train (SEED-VII)
+#   a9-corr         Amendment A9 part 2: correlation before the logarithm, S3
+#   a9-window       Amendment A9 part 3: SEED-VII S3, windows chosen by position
+#
+# Table 5 (the film as the unit) needs no new run: after seedvii-pair and
+# port-pair, read it with scripts/read_clip_gain.py (listed under those stages).
 #   figures         all figures that do not need GPU runs
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -77,11 +84,12 @@ seedvii-main)
   echo "read: $PY scripts/select_arm.py results/win800lds results/cov_grid --cell S3 --hp-grid paper" ;;
 
 seedvii-pair)
-  sv de800lds  kdg_base "${MAET[@]}" --cells S3p,S4 --seeds 0 --hp-positions 9
-  sv cov800lds covg     "${MAET[@]}" --cells S3p,S4 --seeds 0 --hp-positions 9
+  sv de800lds  kdg_base "${MAET[@]}" --cells S3p,S4 --seeds 0,1,2 --hp-positions 9
+  sv cov800lds covg     "${MAET[@]}" --cells S3p,S4 --seeds 0,1,2 --hp-positions 9
   echo "read: $PY scripts/read_arm.py results/kdg_base results/covg --cell S4  (and S3p)"
   echo "      $PY scripts/read_gap.py results/covg --against results/kdg_base"
-  echo "      $PY scripts/read_gap_metric.py results/kdg_base results/covg --n-classes 7 --metric balanced" ;;
+  echo "      $PY scripts/read_gap_metric.py results/kdg_base results/covg --n-classes 7 --metric balanced"
+  echo "      $PY scripts/read_clip_gain.py results/kdg_base results/covg --dataset seedvii   (Table 5)" ;;
 
 port-loso|port-pair)
   for ds in faced emoeegmc; do
@@ -99,7 +107,8 @@ port-loso|port-pair)
     done
   done
   echo "read: $PY scripts/select_arm.py results/port/<ds>/de_loso results/port/<ds>/cov_loso --cell S3"
-  echo "      $PY scripts/read_gap.py results/port/<ds>/cov_pair --against results/port/<ds>/de_pair --n-classes <k>" ;;
+  echo "      $PY scripts/read_gap.py results/port/<ds>/cov_pair --against results/port/<ds>/de_pair --n-classes <k>"
+  echo "      $PY scripts/read_clip_gain.py results/port/<ds>/de_pair results/port/<ds>/cov_pair --dataset <ds>   (Table 5)" ;;
 
 ablation)
   need SEEDVII
@@ -201,11 +210,52 @@ profile)
     "$PY" scripts/dataset_profile.py --data-dir "$FEAT/port-$ds" --name "$ds" --out "docs/port/out/profile_$ds.json"
   done ;;
 
+a9-norm)
+  for norm in per_session_trainclips:n1 fit_train:n2; do
+    n="${norm%%:*}"; tag="${norm#*:}"
+    sv de800lds  "a9/seedvii/de_pair_$tag"  "${MAET[@]/per_session/$n}" --cells S3p,S4 --seeds 0,1,2 --hp-positions 9
+    sv cov800lds "a9/seedvii/cov_pair_$tag" "${MAET[@]/per_session/$n}" --cells S3p,S4 --seeds 0,1,2 --hp-positions 9
+  done
+  for ds in faced emoeegmc; do
+    hp=$(frozen "$ds"); [ -n "$hp" ] || { echo "no '$ds hp_pos:' in FROZEN.md"; exit 1; }
+    for rep in de cov; do
+      "$PY" -m seedvii.runner --data-dir "$FEAT/port-$ds-$rep" --feature "${rep}800lds" \
+        --dataset "$ds" "${MAET[@]/per_session/per_session_trainclips}" --seeds 0,1,2 \
+        --cells S3p,S4 --hp-positions "$hp" --workers-per-gpu "$W" \
+        --out "results/a9/$ds/${rep}_pair_n1" || echo "FAILED $ds ${rep}_pair_n1"
+    done
+  done
+  echo "read: $PY scripts/read_gap.py results/a9/<ds>/cov_pair_n1 --against results/a9/<ds>/de_pair_n1 --n-classes <k>"
+  echo "      $PY scripts/read_clip_gain.py results/a9/<ds>/de_pair_n1 results/a9/<ds>/cov_pair_n1 --dataset <ds>" ;;
+
+a9-corr)
+  need SEEDVII
+  xsv cov cov800corrlds --variant corr
+  sv cov800corrlds a9/seedvii/cov_corr "${MAET[@]}" --cells S3 --hp-positions 9 --seeds 0,1,2
+  for ds in faced emoeegmc; do
+    hp=$(frozen "$ds"); d="$FEAT/port-$ds-cov-corr"
+    [ -f "$d/FEATURE" ] || "$PY" scripts/extract_cov.py --data-dir "$FEAT/port-$ds" --out-dir "$d" --lds --variant corr
+    "$PY" -m seedvii.runner --data-dir "$d" --feature "$(cat "$d/FEATURE")" --dataset "$ds" \
+      "${MAET[@]}" --cells S3 --hp-positions "$hp" --seeds 0,1,2 --workers-per-gpu "$W" \
+      --out "results/a9/$ds/cov_corr" || echo "FAILED $ds cov_corr"
+  done
+  echo "read: $PY scripts/read_arm.py results/base9 results/a9/seedvii/cov_corr --cell S3  (and against cov9)" ;;
+
+a9-window)
+  for sel in all:last7 last7:last7 spread7:last7; do
+    for rep in de cov; do
+      sv "${rep}800lds" "a9/seedvii/${rep}_win_${sel/:/-}" "${MAET[@]}" --cells S3 \
+        --hp-positions 9 --seeds 0,1,2 --window-select "$sel"
+    done
+  done
+  echo "read: $PY scripts/read_arm.py results/a9/seedvii/de_win_<sel> results/a9/seedvii/cov_win_<sel> --cell S3" ;;
+
 figures)
   mkdir -p fig
   "$PY" scripts/plot_overview.py --out-dir fig
   "$PY" scripts/plot_gap3.py --out-dir fig        # reads docs/port/out/gap_*.json
-  echo "Fig. 2, 4 and 5 read results/: scripts/plot_paper.py, plot_brain.py, plot_channel_drop.py" ;;
+  echo "Fig. 2 and 4 and the supplementary channel-drop figure read results/:"
+  echo "  scripts/plot_paper.py, plot_brain.py, plot_channel_drop.py" ;;
 
 *) echo "unknown stage $STAGE"; exit 1 ;;
 esac

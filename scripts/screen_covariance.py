@@ -75,7 +75,7 @@ def oas_rho(c, n_obs):
     return 1.0 if den <= 0 else float(min(1.0, num / den))
 
 
-def band_covariance(win, shrinkage=SHRINKAGE):
+def band_covariance(win, shrinkage=SHRINKAGE, correlation=False):
     """``(n_ch, T) -> (n_bands, n_ch, n_ch)`` shrunk band-limited covariance.
 
     Built from the same tapered FFT as the DE: for the bins of one band, the
@@ -90,6 +90,10 @@ def band_covariance(win, shrinkage=SHRINKAGE):
 
     ``shrinkage`` may be the string ``"oas"``, which estimates the weight per
     band instead of applying one constant to all five.
+
+    ``correlation`` (PREREG A9, Part 2) scales each band's matrix to unit
+    diagonal before the shrinkage, so channel power is removed and only the
+    coupling between channels is left.
     """
     n_fft = win.shape[1]
     han = matlab_hanning(n_fft)
@@ -104,6 +108,9 @@ def band_covariance(win, shrinkage=SHRINKAGE):
         fb = f[:, i0 - 1:i1]
         c = (fb @ fb.conj().T).real / fb.shape[1]
         c = 0.5 * (c + c.T)                      # kill float asymmetry
+        if correlation:
+            d = np.sqrt(np.clip(np.diag(c), 1e-30, None))
+            c = c / np.outer(d, d)
         rho = (oas_rho(c, fb.shape[1]) if shrinkage == "oas"
                else float(shrinkage))
         out[b] = (1.0 - rho) * c + rho * (np.trace(c) / n_ch) * np.eye(n_ch)

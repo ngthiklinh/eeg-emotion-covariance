@@ -41,7 +41,7 @@ from seedvii.stats import paired_test  # noqa: E402
 
 #: (label, results dir).  Order is the order the paper's table prints.
 ARMS = [
-    ("DE, the released feature",   "results/base9"),
+    ("DE, full 4 s window",        "results/base9"),
     ("covariance, full",           "results/cov9"),
     ("relations only, no diag",    "results/cov9offdiag"),
     ("no tangent-space map",       "results/cov9nolog"),

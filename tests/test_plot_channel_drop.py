@@ -26,11 +26,10 @@ def pc():
     return _load("plot_channel_drop")
 
 
+@pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "docs", "paper", "main.tex")),
+                    reason="the manuscript is not part of this repository")
 def test_every_number_drawn_is_in_the_paper(pc):
-    path = os.path.join(ROOT, "docs", "paper", "main.tex")
-    if not os.path.exists(path):
-        pytest.skip("manuscript source not in this repository")
-    tex = open(path).read()
+    tex = open(os.path.join(ROOT, "docs", "paper", "main.tex")).read()
     missing = [n for n in pc.drawn_numbers() if n not in tex]
     assert not missing, f"numbers in Fig. 5 that main.tex never states: {missing}"
 

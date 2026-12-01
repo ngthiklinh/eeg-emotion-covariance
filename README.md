@@ -1,7 +1,7 @@
 # eeg-emotion-covariance
 
-Code for the paper *Spatial Covariance Against Differential Entropy for
-Cross-Subject EEG Emotion Recognition on Seen and Unseen Stimuli*.
+Code for the paper *Spatial Covariance Representation for Cross-Subject EEG
+Emotion Recognition on Seen and Unseen Stimuli*.
 
 The repository is a harness for comparing EEG feature representations under a
 fixed model and a fixed evaluation protocol. Every result is a pair of runs that
@@ -40,9 +40,10 @@ scripts/
   read_gap.py       stimulus gap and retention above chance
   read_gap_metric.py  the same with equal weight per emotion
   read_ablation.py  Table 2
-  read_a8.py        Table 6 (why the gain differs between datasets)
+  read_clip_gain.py Table 5: covariance minus DE with the film as the unit
+  read_a8.py        Table 7 (why the gain differs between datasets)
   dataset_profile.py  windows per clip and effective rank of the covariance
-  plot_*.py         figures
+  plot_*.py         figures, drawn at printed size with one style (figstyle.py)
   reproduce.sh      the runs behind each table and figure
 docs/port/
   PREREG.md         pre-registration and its dated amendments
@@ -91,6 +92,14 @@ python scripts/read_gap.py results/cov --against results/de --n-classes 7
 A comparison is reported as established when the paired bootstrap CI over
 subjects excludes 0 and the Wilcoxon signed-rank p is below 0.05.
 
+Three runner options serve the checks of amendment A9 in `docs/port/PREREG.md`:
+`--normalizers per_session_trainclips` fits the per-session statistics on the
+fold's training clips only, so a withheld clip reaches no statistic;
+`--window-select TRAIN:TEST` (`all:last7`, `last7:last7`, `spread7:last7`)
+keeps windows by their position within each clip; and
+`scripts/extract_cov.py --variant corr` scales each covariance to a
+correlation matrix before shrinkage and the logarithm.
+
 To add a representation, write an extractor that produces the same
 `EEG_Features/<subject>.mat` layout and pass its name to `--feature`. To add a
 dataset, add its entry to `src/seedvii/datasets.py` and its clip table to
@@ -107,7 +116,8 @@ bash scripts/reproduce.sh features
 bash scripts/reproduce.sh seedvii-main     # then: seedvii-pair, port-loso, port-pair, ...
 ```
 
-`docs/port/out/` holds the final readings behind the stimulus-gap table, Fig. 3,
-Table 6 and the dataset profile, so these can be checked without retraining.
+`docs/port/out/` holds the final readings behind the stimulus-gap rows of
+Table 1, Fig. 3, Table 5, Table 7 and the dataset profile, so these can be
+checked without retraining.
 The pre-registration (`docs/port/PREREG.md`) fixes the reading rules and records
 each amendment with its date, committed before the runs it covers.

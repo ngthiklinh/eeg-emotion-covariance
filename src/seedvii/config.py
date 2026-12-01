@@ -225,7 +225,19 @@ S5_IS_NOT_CROSS_SUBJECT = True
 #: day-to-day drift in the features.  Per-session z-scoring is standard practice
 #: in the SEED literature and is label-free, so it carries exactly the same
 #: justification ``per_subject`` already has.
-NORMALIZERS: Tuple[str, ...] = ("fit_train", "per_subject", "per_session")
+#: ``per_session_trainclips`` (PREREG A9, Part 1): the same per-(subject,
+#: session) statistics, fitted only on windows of the fold's training clips, so
+#: no window of a withheld clip reaches any statistic. With every clip a
+#: training clip it equals ``per_session``.
+#: Window selection by position within each clip (PREREG A9, Part 3), as
+#: ``"<train>:<test>"``. ``all`` keeps every window; ``last7`` the last 7 of
+#: each clip; ``spread7`` 7 spread evenly over the clip. A clip with fewer than
+#: 7 windows keeps all of them. Validation follows the training rule.
+WINDOW_RULES: Tuple[str, ...] = ("all", "last7", "spread7")
+WINDOW_SELECTS: Tuple[str, ...] = ("all:all", "all:last7", "last7:last7",
+                                   "spread7:last7")
+NORMALIZERS: Tuple[str, ...] = ("fit_train", "per_subject", "per_session",
+                                "per_session_trainclips")
 
 # Methods that get the full 8-way sweep on S3 (claim C0) vs the 3 that get the
 # 12-round stimulus sweep (addendum D4, option (a)).

@@ -43,11 +43,10 @@ def test_summaries_reproduce_table_one(summaries):
             assert round(g["rho"], 2) == rho
 
 
+@pytest.mark.skipif(not os.path.exists(os.path.join(ROOT, "docs", "paper", "main.tex")),
+                    reason="the manuscript is not part of this repository")
 def test_every_table_number_is_in_the_paper():
-    path = os.path.join(ROOT, "docs", "paper", "main.tex")
-    if not os.path.exists(path):
-        pytest.skip("manuscript source not in this repository")
-    tex = open(path).read()
+    tex = open(os.path.join(ROOT, "docs", "paper", "main.tex")).read()
     for reps in TABLE_I.values():
         for vals in reps.values():
             for v in vals:
@@ -62,8 +61,8 @@ def test_dropped_counts_match_the_paper(summaries):
 
 def test_retention_drawn_only_where_readable(pg, summaries):
     text = " ".join(pg.drawn_text(summaries))
-    assert "keeps 68.1%" in text and "keeps 20.5%" in text
-    assert "keeps 52.2%" not in text and "retention not readable" in text
+    assert "retains 68.1%" in text and "retains 20.5%" in text
+    assert "retains 52.2%" not in text and "retention not readable" in text
 
 
 def test_it_writes_a_figure(pg, summaries, tmp_path):

@@ -10,9 +10,9 @@ share of above-chance accuracy kept.
 The per-subject accuracies come from the result directories on the GPU host,
 dumped by scripts/dump_pair.py into docs/port/out/gap_<dataset>.json:
 
-    SEED-VII   results/kdg_base, results/covg
-    FACED      results/port/faced/{de_pair,cov_pair}
-    EmoEEG-MC  results/port/emoeegmc/{de_pair,cov_pair}
+    SEED-VII   eeg-model/results/kdg_base, results/covg
+    FACED      eeg-port/results/port/faced/{de_pair,cov_pair}
+    EmoEEG-MC  eeg-port/results/port/emoeegmc/{de_pair,cov_pair}
 
 Retention uses read_gap.retention (subjects at or below chance on seen clips
 are dropped and counted), so the numbers drawn are those of Table I.
@@ -27,13 +27,14 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
+import figstyle  # noqa: E402
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
 
 from read_gap import retention  # noqa: E402
 from seedvii.stats import bootstrap_ci  # noqa: E402
 
-#: Double-column IEEE text width, in inches (figure*).
-PAGE_W = 7.16
+#: Full text width of the JNE manuscript, in inches (figure*).
+PAGE_W = figstyle.PAGE_W
 INK = "#1F2A33"
 MUTED = "#5B6770"
 GRID = "#EEF1F3"
@@ -75,11 +76,8 @@ def labels(key, g):
     out = {}
     for rep, name in (("cov", "covariance"), ("de", "DE")):
         r = g[rep]
-        lines = [f"{name}, {r['unseen']:.1f}%", f"{r['gap']:.1f} points lower"]
-        if READABLE[key]:
-            lines.append(f"keeps {r['rho']:.1f}% of margin")
-        else:
-            lines.append("retention not readable")
+        lines = [name, f"gap {r['gap']:.1f} points"]
+        lines.append(f"retains {r['rho']:.1f}%" if READABLE[key] else "retention not readable")
         out[rep] = "\n".join(lines)
     return out
 
@@ -90,7 +88,6 @@ def drawn_text(summaries):
     for key, title, _n, chance_label in DATASETS:
         g = summaries[key]
         out += [title, chance_label]
-        out += [f"{g[r]['seen']:.1f}%" for r in ("de", "cov")]
         out += list(labels(key, g).values())
     return out
 
@@ -113,37 +110,35 @@ def _quiet_axes(ax):
     for side in ("left", "bottom"):
         ax.spines[side].set_color(MUTED)
         ax.spines[side].set_linewidth(0.6)
-    ax.tick_params(colors=MUTED, labelcolor=INK, width=0.6, length=2.5, labelsize=7)
+    ax.tick_params(colors=MUTED, labelcolor=INK, width=0.6, length=2.5, labelsize=6)
 
 
 def panel(ax, key, title, n_classes, chance_label, g, first):
     chance = 100.0 / n_classes
     ax.axhspan(0, chance, color=GRID, lw=0, zorder=0)
-    ax.text(0.5, chance / 2, chance_label, ha="center", va="center", fontsize=6.3,
+    ax.text(0.5, chance / 2, chance_label, ha="center", va="center", fontsize=6,
             color=MUTED)
     text = labels(key, g)
     reps = (("cov", COV_C), ("de", DE_C))
-    end_y = _dodge([g[r]["unseen"] for r, _c in reps], 11.5)
+    end_y = _dodge([g[r]["unseen"] for r, _c in reps], 13.0)
     start_y = _dodge([g[r]["seen"] for r, _c in reps], 3.2)
     for (rep, colour), ye, ys in zip(reps, end_y, start_y):
         r = g[rep]
         err = [[r["seen"] - r["seen_ci"][0], r["unseen"] - r["unseen_ci"][0]],
                [r["seen_ci"][1] - r["seen"], r["unseen_ci"][1] - r["unseen"]]]
-        ax.errorbar((0, 1), (r["seen"], r["unseen"]), yerr=err, color=colour, lw=1.5,
-                    marker="o", ms=4.5, mec="white", mew=0.6, elinewidth=0.9,
+        ax.errorbar((0, 1), (r["seen"], r["unseen"]), yerr=err, color=colour, lw=1.2,
+                    marker="o", ms=3.8, mec="white", mew=0.6, elinewidth=0.9,
                     capsize=2.3, zorder=3)
-        ax.text(-0.09, ys, f"{r['seen']:.1f}%", ha="right", va="center",
-                fontsize=6.3, color=INK)
-        ax.text(1.09, ye, text[rep], ha="left", va="center", fontsize=6.0,
-                color=INK, linespacing=1.2)
-    ax.set_title(title, fontsize=7.5, color=INK, pad=4)
+        ax.text(1.14, ye, text[rep], ha="left", va="center", fontsize=6,
+                color=colour, linespacing=1.2)
+    ax.set_title(title, fontsize=7, color=INK, pad=4)
     ax.set_xticks((0, 1))
     ax.set_xticklabels(("LOSO-Seen\nseen via others", "LOSO-Unseen\nnever seen"),
-                       fontsize=6.5)
-    ax.set_xlim(-0.42, 2.25)
+                       fontsize=6)
+    ax.set_xlim(-0.4, 2.55)
     ax.set_ylim(0, Y_TOP)
     if first:
-        ax.set_ylabel("accuracy on the held-out subject (%)", fontsize=7.5, color=INK)
+        ax.set_ylabel("accuracy on the held-out subject (%)", fontsize=7, color=INK)
     _quiet_axes(ax)
     ax.tick_params(axis="x", length=0)
 
@@ -151,12 +146,12 @@ def panel(ax, key, title, n_classes, chance_label, g, first):
 def figure(summaries, path):
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(1, 3, figsize=(PAGE_W, PAGE_W * 0.36), sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(PAGE_W, PAGE_W * 0.42), sharey=True)
     for i, ((key, title, n, chance_label), ax) in enumerate(zip(DATASETS, axes)):
         panel(ax, key, title, n, chance_label, summaries[key], i == 0)
     fig.text(0.5, 0.005, "the scored clip was", ha="center", va="bottom",
-             fontsize=7.5, color=INK)
-    fig.tight_layout(pad=0.3, w_pad=0.8, rect=(0, 0.04, 1, 1))
+             fontsize=7, color=INK)
+    fig.tight_layout(pad=0.3, w_pad=0.8, rect=(0, 0.06, 1, 1))
     fig.savefig(path)
     plt.close(fig)
 
@@ -179,12 +174,7 @@ def main(argv=None):
 
     import matplotlib
     matplotlib.use("Agg")
-    matplotlib.rcParams.update({
-        "font.family": "serif",
-        "font.serif": ["Times New Roman", "STIXGeneral", "DejaVu Serif"],
-        "mathtext.fontset": "stix", "text.usetex": False, "pdf.fonttype": 42,
-        "savefig.bbox": "tight", "savefig.pad_inches": 0.02,
-        "savefig.dpi": 300, "figure.dpi": 300})
+    figstyle.apply()
     summaries = load_all(args.dumps)
     os.makedirs(args.out_dir, exist_ok=True)
     path = os.path.join(args.out_dir, f"stimulus-gap.{args.format}")

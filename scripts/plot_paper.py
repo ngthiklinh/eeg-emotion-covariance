@@ -32,6 +32,7 @@ import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
+import figstyle  # noqa: E402
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
 
 from read_arm import load, modal_seeds, pick_method  # noqa: E402
@@ -39,7 +40,7 @@ from read_gap import CHANCE, retention  # noqa: E402
 from seedvii.stats import bootstrap_ci, paired_test  # noqa: E402
 
 #: Single-column IEEE text width, in inches.
-COL_W = 3.45
+COL_W = figstyle.COL_W
 
 #: The overview figure's colours (plot_overview.py): DE blue and covariance
 #: coral are its two input lanes. The pair passes the dataviz validator (CVD
@@ -184,33 +185,33 @@ def figure_one(row, path):
     fig, ax = plt.subplots(figsize=(COL_W, COL_W * 0.92))
     ax.axvspan(0, CHANCE, color=GRID, lw=0, zorder=0)
     ax.text(CHANCE / 2, n / 2, "below chance (1 in 7)", rotation=90, ha="center",
-            va="center", fontsize=6.5, color=MUTED)
+            va="center", fontsize=6, color=MUTED)
     for y, i in enumerate(order):
         ax.plot([de[i], cov[i]], [y, y], color=RULE, lw=1.4,
                 solid_capstyle="round", zorder=1)
     ax.scatter([de[i] for i in order], range(n), s=20, color=DE_C,
                edgecolor="white", linewidth=0.5, zorder=3,
-               label=f"DE, the released feature (mean {row['base']:.1f}%)")
+               label=f"DE, full 4 s window (mean {row['base']:.1f}%)")
     ax.scatter([cov[i] for i in order], range(n), s=20, color=COV_C,
                edgecolor="white", linewidth=0.5, zorder=3,
                label=f"covariance (mean {row['arm']:.1f}%)")
     # Top left is empty by construction: the rows are sorted by DE, so the top
     # rows sit far to the right.  The key and the one-line summary go there.
     left = CHANCE / hi + 0.02
-    leg = ax.legend(fontsize=6.5, loc="upper left", frameon=False,
+    leg = ax.legend(fontsize=6, loc="upper left", frameon=False,
                     bbox_to_anchor=(left, 1.0), handletextpad=0.2,
                     borderaxespad=0.2, labelspacing=0.4)
     for t in leg.get_texts():
         t.set_color(INK)
     ax.text(CHANCE + 0.02 * hi + 1.0, n + 0.3,
             f"covariance is higher for {row['up']} of {n} subjects",
-            ha="left", va="bottom", fontsize=6.5, color=INK)
+            ha="left", va="bottom", fontsize=6, color=INK)
     ax.set_xlim(0, hi)
     ax.set_ylim(-0.8, n + 4.4)
     ax.set_yticks([])
-    ax.set_ylabel("test subjects, sorted by DE accuracy", fontsize=8,
+    ax.set_ylabel("test subjects, sorted by DE accuracy", fontsize=7,
                   color=INK)
-    ax.set_xlabel("accuracy on the held-out subject (%)", fontsize=8, color=INK)
+    ax.set_xlabel("accuracy on the held-out subject (%)", fontsize=7, color=INK)
     _quiet_axes(ax)
     ax.spines["left"].set_visible(False)
     fig.tight_layout(pad=0.3)
@@ -233,7 +234,7 @@ def figure_two(gap, path):
     top = max(g["seen_ci"][1] for g in gap.values()) + 6
     ax.axhspan(0, CHANCE, color=GRID, lw=0, zorder=0)
     ax.text(0.5, CHANCE / 2, "below chance (1 in 7)", ha="center", va="center",
-            fontsize=6.5, color=MUTED)
+            fontsize=6, color=MUTED)
     for side, colour, name in (("arm", COV_C, "covariance"), ("base", DE_C, "DE")):
         g = gap[side]
         ys = (g["seen"], g["unseen"])
@@ -243,18 +244,18 @@ def figure_two(gap, path):
                     ms=5, mec="white", mew=0.6, elinewidth=0.9, capsize=2.5,
                     zorder=3)
         ax.text(-0.09, g["seen"], f"{g['seen']:.1f}%", ha="right", va="center",
-                fontsize=6.5, color=INK)
+                fontsize=6, color=INK)
         kept = "" if g["rho"] is None else f"\nkeeps {g['rho']:.1f}% of its margin over chance"
         ax.text(1.09, g["unseen"],
                 f"{name}, {g['unseen']:.1f}%\n{g['gap']:.1f} points lower{kept}",
-                ha="left", va="center", fontsize=6.5, color=INK, linespacing=1.25)
+                ha="left", va="center", fontsize=6, color=INK, linespacing=1.25)
     ax.set_xticks((0, 1))
     ax.set_xticklabels(("seen in training\nvia other subjects (LOSO-Seen)",
                         "never seen\nin training (LOSO-Unseen)"), fontsize=7)
-    ax.set_xlabel("the scored clip was", fontsize=8, color=INK)
+    ax.set_xlabel("the scored clip was", fontsize=7, color=INK)
     ax.set_xlim(-0.45, 2.5)
     ax.set_ylim(0, top)
-    ax.set_ylabel("accuracy on the held-out subject (%)", fontsize=8, color=INK)
+    ax.set_ylabel("accuracy on the held-out subject (%)", fontsize=7, color=INK)
     _quiet_axes(ax)
     ax.tick_params(axis="x", length=0)
     fig.tight_layout(pad=0.3)
@@ -281,12 +282,7 @@ def main(argv=None):
     matplotlib.use("Agg")
     # STIXGeneral ships with matplotlib: a machine without Times New Roman still
     # sets Times-like text, not the wider DejaVu Serif that made labels collide.
-    matplotlib.rcParams.update({"font.family": "serif",
-                                "font.serif": ["Times New Roman", "STIXGeneral",
-                                               "DejaVu Serif"],
-                                "text.usetex": False, "pdf.fonttype": 42,
-                                "savefig.bbox": "tight", "savefig.dpi": 300,
-                                "figure.dpi": 300})
+    figstyle.apply()
 
     os.makedirs(args.out_dir, exist_ok=True)
     s3 = paired(*S3_ARMS, "S3", args.root)
@@ -295,7 +291,7 @@ def main(argv=None):
     table = [dict(paired(b, a, c, args.root), label=lab) for lab, b, a, c in ROWS]
 
     f1 = os.path.join(args.out_dir, f"per-subject.{args.format}")
-    f2 = os.path.join(args.out_dir, f"stimulus-gap.{args.format}")
+    f2 = os.path.join(args.out_dir, f"stimulus-gap-seedvii.{args.format}")
     figure_one(s3, f1)
     figure_two(gap, f2)
     print(f"wrote {f1}\nwrote {f2}")

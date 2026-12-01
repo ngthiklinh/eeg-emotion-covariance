@@ -75,7 +75,7 @@ def test_a_reference_row_shows_no_difference_against_itself(rb, tmp_path, capsys
     _full_table(str(tmp_path))
     rb.main(["--root", str(tmp_path)])
     out = capsys.readouterr().out
-    de = [l for l in out.splitlines() if "DE, the released feature" in l][0]
+    de = [l for l in out.splitlines() if "DE, full 4 s window" in l][0]
     full = [l for l in out.splitlines() if "covariance, full" in l][0]
     assert de.count("--") == 1 and full.count("--") == 1
 

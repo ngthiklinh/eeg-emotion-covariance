@@ -285,7 +285,8 @@ def test_every_job_setting_reaches_the_train_config():
               spatial_prior="rgnn", spatial_delta=0.09, token_axis="band",
               eye_mode="late", distill="eye", distill_conf=True,
               stim_disentangle=True, sd_mode="detach", align="coral",
-              rgnn_l1=1e-3, rgnn_delta=0.09, hcnn_band=3)
+              rgnn_l1=1e-3, rgnn_delta=0.09, hcnn_band=3,
+              window_select="spread7:last7")
     args = SimpleNamespace(max_epochs=7, schedule_epochs=11,
                            patience=3, select_metric="accuracy",
                            data_dir="/nonexistent")

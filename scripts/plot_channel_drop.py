@@ -23,12 +23,13 @@ import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
+import figstyle  # noqa: E402
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
 
 import plot_brain as pb  # noqa: E402
 from seedvii.montage import CHANNEL_GROUPS, channel_indices, load_locs  # noqa: E402
 
-COL_W = 3.45
+COL_W = figstyle.COL_W
 #: The overview's colours: DE blue and covariance coral as in Figs. 1-3, and
 #: each removed group in the colour Fig. 4 boxes it with.
 INK = "#1F2A33"
@@ -88,15 +89,14 @@ def figure(locs, path):
     lo, hi = X_RANGE
     gain_x = hi - 0.5
 
-    fig = plt.figure(figsize=(COL_W, COL_W * 0.95))
-    gs = fig.add_gridspec(len(ROWS), 2, width_ratios=(1.0, 3.3), hspace=0.25,
+    fig = plt.figure(figsize=(COL_W, COL_W * 1.1))
+    gs = fig.add_gridspec(len(ROWS), 2, width_ratios=(1.0, 3.3), hspace=0.45,
                           wspace=0.04, left=0.01, right=0.99, top=0.9,
                           bottom=0.13)
     for k, (drop, title, _, de, cov, gain) in enumerate(ROWS):
         _scalp(fig.add_subplot(gs[k, 0]), xy, locs, drop)
 
         ax = fig.add_subplot(gs[k, 1])
-        ax.grid(axis="x", color=GRID, lw=0.5, zorder=0)
         ax.plot([de, cov], [0, 0], color=RULE, lw=1.6, solid_capstyle="round",
                 zorder=1)
         ax.scatter([de], [0], s=28, color=DE_C, edgecolor="white",
@@ -104,16 +104,16 @@ def figure(locs, path):
         ax.scatter([cov], [0], s=28, color=COV_C, edgecolor="white",
                    linewidths=0.5, zorder=3)
         ax.text(de - 0.9, 0, f"{de:.2f}", ha="right", va="center",
-                fontsize=6.5, color=INK)
+                fontsize=6, color=INK)
         ax.text(cov + 0.9, 0, f"{cov:.2f}", ha="left", va="center",
-                fontsize=6.5, color=INK)
+                fontsize=6, color=INK)
         ax.text(gain_x, 0, f"+{gain:.2f}", ha="right", va="center",
                 fontsize=7, color=INK, fontweight="bold")
-        ax.text(lo + 0.3, 0.62, title, ha="left", va="bottom", fontsize=6.5,
+        ax.text(lo + 0.3, 0.62, title, ha="left", va="bottom", fontsize=6,
                 color=INK)
         if k == 0:
             ax.text(gain_x, 0.62, "gain", ha="right", va="bottom",
-                    fontsize=6.5, color=MUTED)
+                    fontsize=6, color=MUTED)
         ax.set_xlim(lo, hi)
         ax.set_ylim(-0.7, 1.25)
         ax.set_yticks([])
@@ -127,15 +127,15 @@ def figure(locs, path):
             ax.spines["bottom"].set_visible(False)
             ax.tick_params(axis="x", length=0, labelbottom=False)
         else:
-            ax.set_xlabel("accuracy on the held-out subject (%)", fontsize=8,
+            ax.set_xlabel("accuracy on the held-out subject (%)", fontsize=7,
                           color=INK)
 
     handles = [Line2D([], [], ls="", marker="o", ms=4.5, color=DE_C,
-                      label="DE, the released feature"),
+                      label="DE, full 4 s window"),
                Line2D([], [], ls="", marker="o", ms=4.5, color=COV_C,
                       label="covariance")]
     leg = fig.legend(handles=handles, loc="upper center", ncol=2,
-                     frameon=False, fontsize=6.5, bbox_to_anchor=(0.6, 1.0),
+                     frameon=False, fontsize=6, bbox_to_anchor=(0.6, 1.0),
                      handletextpad=0.2, columnspacing=1.2)
     for t in leg.get_texts():
         t.set_color(INK)
@@ -156,12 +156,7 @@ def main(argv=None):
     except ImportError:
         return "matplotlib is not installed; pip install matplotlib"
     matplotlib.use("Agg")
-    matplotlib.rcParams.update({"font.family": "serif",
-                                "font.serif": ["Times New Roman", "STIXGeneral",
-                                               "DejaVu Serif"],
-                                "pdf.fonttype": 42, "savefig.bbox": "tight",
-                                "savefig.pad_inches": 0.02,
-                                "savefig.dpi": 300, "figure.dpi": 300})
+    figstyle.apply()
     os.makedirs(args.out_dir, exist_ok=True)
     path = os.path.join(args.out_dir, f"channel-drop.{args.format}")
     figure(load_locs(args.locs), path)

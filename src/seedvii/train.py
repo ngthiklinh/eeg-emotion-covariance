@@ -98,6 +98,8 @@ class TrainConfig:
     #: different task. 'train' leaves the test set whole, which stays
     #: comparable to every unfiltered number in this project.
     intensity_scope: str = "both"
+    #: PREREG A9, Part 3: "<train>:<test>" window selection; config.WINDOW_SELECTS.
+    window_select: str = "all:all"
     aux_loss_weight: float = 0.0         # beta on L_eeg + L_eye; 0 disables aux heads
     modality_dropout: float = 0.0        # P(drop EEG) = P(drop eye) = this
     #: Test-time adaptation.  'none' | 'bn' (recompute BatchNorm running stats on
@@ -255,6 +257,60 @@ def eye_dim_mask(eye_dims: str = "all") -> np.ndarray:
     return mask
 
 
+def fold_norm_stats(gpu, normalizer: str, tr, fold):
+    """What ``GpuData.normalised`` needs for this fold: training-window
+    statistics for ``fit_train``, training-clip statistics for
+    ``per_session_trainclips``, nothing for the others."""
+    if normalizer == "fit_train":
+        return gpu.fit_stats(tr)
+    if normalizer == "per_session_trainclips":
+        return gpu.session_stats_on_clips(fold.train_clips)
+    return None
+
+
+def window_positions(subject, clip_id):
+    """Position of each window within its (subject, clip) run, and the run's
+    length. Windows of one clip are contiguous and in time order (data.py)."""
+    subject, clip_id = np.asarray(subject), np.asarray(clip_id)
+    n = len(subject)
+    pos = np.zeros(n, dtype=np.int64)
+    cnt = np.zeros(n, dtype=np.int64)
+    start = 0
+    for i in range(1, n + 1):
+        if i == n or subject[i] != subject[start] or clip_id[i] != clip_id[start]:
+            pos[start:i] = np.arange(i - start)
+            cnt[start:i] = i - start
+            start = i
+    return pos, cnt
+
+
+def window_rule_mask(pos, cnt, rule: str, k: int = 7):
+    """Boolean keep-mask for one rule of config.WINDOW_RULES."""
+    if rule == "all":
+        return torch.ones_like(pos, dtype=torch.bool)
+    short = cnt <= k
+    if rule == "last7":
+        return short | (pos >= cnt - k)
+    if rule == "spread7":
+        keep = short.clone()
+        for n in torch.unique(cnt[~short]).tolist():
+            idx = np.unique(np.round(np.linspace(0, n - 1, k)).astype(np.int64))
+            m = (cnt == n) & torch.isin(pos, torch.as_tensor(idx, device=pos.device))
+            keep |= m
+        return keep
+    raise ValueError(f"window rule {rule!r}")
+
+
+def apply_window_select(gpu, cfg, tr, va, te):
+    """PREREG A9, Part 3. Training and validation follow the training rule,
+    the test split the test rule."""
+    if cfg.window_select == "all:all":
+        return tr, va, te
+    train_rule, test_rule = cfg.window_select.split(":")
+    sel = lambda idx, rule: idx[window_rule_mask(gpu.win_pos[idx], gpu.win_n[idx], rule)]
+    return sel(tr, train_rule), sel(va, train_rule), sel(te, test_rule)
+
+
 class GpuData:
     """The whole dataset on device, indexed by slicing.
 
@@ -285,6 +341,9 @@ class GpuData:
                           .to(self.device))
         self.session = torch.from_numpy(ds.session).to(self.device)
         self.subject_ids = list(ds.subject_ids)
+        pos, cnt = window_positions(ds.subject, ds.clip_id)
+        self.win_pos = torch.from_numpy(pos).to(self.device)
+        self.win_n = torch.from_numpy(cnt).to(self.device)
 
         # Per-subject statistics for the `per_subject` normaliser.  These use no
         # labels, only each subject's own feature distribution, so they are
@@ -314,6 +373,30 @@ class GpuData:
                     self.X_eye[m].mean(0), self.X_eye[m].std(0).clamp_min(1e-6),
                 )
 
+    def session_stats_on_clips(self, clips) -> Tuple[Dict, Dict]:
+        """Per-subject and per-(subject, session) statistics over the windows
+        of ``clips`` only (PREREG A9, Part 1). Same fallback rule as
+        ``per_session``: a session with fewer than two such windows uses the
+        subject's statistics."""
+        keep = torch.isin(self.clip_id,
+                          torch.as_tensor(sorted(int(c) for c in clips),
+                                          device=self.clip_id.device))
+        subj, sess = {}, {}
+        for s in self.subject_ids:
+            sub_m = (self.subject == s) & keep
+            if int(sub_m.sum()) < 2:
+                continue
+            subj[s] = (self.X_eeg[sub_m].mean(0), self.X_eeg[sub_m].std(0).clamp_min(1e-6),
+                       self.X_eye[sub_m].mean(0), self.X_eye[sub_m].std(0).clamp_min(1e-6))
+            for k in torch.unique(self.session[sub_m]).tolist():
+                m = sub_m & (self.session == k)
+                if int(m.sum()) < 2:
+                    continue
+                sess[(s, int(k))] = (
+                    self.X_eeg[m].mean(0), self.X_eeg[m].std(0).clamp_min(1e-6),
+                    self.X_eye[m].mean(0), self.X_eye[m].std(0).clamp_min(1e-6))
+        return subj, sess
+
     def normalised(self, idx: torch.Tensor, normalizer: str,
                    fit_stats: Optional[Tuple[torch.Tensor, ...]] = None
                    ) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -332,7 +415,14 @@ class GpuData:
                 out_e[m] = (xe[m] - me) / se
                 out_y[m] = (xy[m] - my) / sy
             return out_e, out_y
-        if normalizer == "per_session":
+        if normalizer in ("per_session", "per_session_trainclips"):
+            if normalizer == "per_session":
+                subj_stats, sess_stats = self._per_subject_stats, self._per_session_stats
+            else:
+                if fit_stats is None:
+                    raise ValueError("per_session_trainclips needs the fold's "
+                                     "statistics (session_stats_on_clips)")
+                subj_stats, sess_stats = fit_stats
             subs, sess = self.subject[idx], self.session[idx]
             out_e, out_y = torch.empty_like(xe), torch.empty_like(xy)
             # Start from the subject-level normalisation so a session that was
@@ -342,10 +432,12 @@ class GpuData:
                 m = subs == s
                 if not bool(m.any()):
                     continue
-                me, se, my, sy = self._per_subject_stats[s]
+                if s not in subj_stats:
+                    raise ValueError(f"no training-clip windows for subject {s}")
+                me, se, my, sy = subj_stats[s]
                 out_e[m] = (xe[m] - me) / se
                 out_y[m] = (xy[m] - my) / sy
-            for (s, k), (me, se, my, sy) in self._per_session_stats.items():
+            for (s, k), (me, se, my, sy) in sess_stats.items():
                 m = (subs == s) & (sess == k)
                 if not bool(m.any()):
                     continue
@@ -1308,9 +1400,10 @@ def run_fold(gpu: GpuData, fold: Fold, method: str, hp: Dict[str, float],
     tr = torch.from_numpy(fold.train_idx).to(dev)
     va = torch.from_numpy(fold.val_idx).to(dev)
     te = torch.from_numpy(fold.test_idx).to(dev)
+    tr, va, te = apply_window_select(gpu, cfg, tr, va, te)
     tr, va, te, kept = apply_intensity_filter(gpu, cfg, tr, va, te)
 
-    stats = gpu.fit_stats(tr) if cfg.normalizer == "fit_train" else None
+    stats = fold_norm_stats(gpu, cfg.normalizer, tr, fold)
     xe_tr, xy_tr = gpu.normalised(tr, cfg.normalizer, stats)
     xe_va, xy_va = gpu.normalised(va, cfg.normalizer, stats)
     xe_te, xy_te = gpu.normalised(te, cfg.normalizer, stats)
@@ -1462,6 +1555,7 @@ def run_fold(gpu: GpuData, fold: Fold, method: str, hp: Dict[str, float],
         "fusion_mode": cfg.fusion_mode,
         "min_intensity": cfg.min_intensity,
         "intensity_scope": cfg.intensity_scope if cfg.min_intensity else None,
+        "window_select": cfg.window_select,
         "kept_train": kept["kept_train"],
         "kept_test": kept["kept_test"],
         "aux_loss_weight": cfg.aux_loss_weight,
@@ -1553,6 +1647,8 @@ def run_validation_fold(gpu: GpuData, fold: Fold, method: str,
             "linear|transformer|vaswani|maet|maet_at only")
     if cfg.phases != 1 or cfg.modality != "eeg":
         raise ValueError("strict Table-V selection is one-phase EEG-only")
+    if cfg.window_select != "all:all":
+        raise ValueError("--window-select is wired into run_fold only")
     if cfg.select_metric == "final" or len(fold.val_idx) == 0:
         raise ValueError("validation-only selection requires a non-empty validation set")
 
@@ -1562,7 +1658,7 @@ def run_validation_fold(gpu: GpuData, fold: Fold, method: str,
     tr = torch.from_numpy(fold.train_idx).to(dev)
     va = torch.from_numpy(fold.val_idx).to(dev)
 
-    stats = gpu.fit_stats(tr) if cfg.normalizer == "fit_train" else None
+    stats = fold_norm_stats(gpu, cfg.normalizer, tr, fold)
     xe_tr, xy_tr = gpu.normalised(tr, cfg.normalizer, stats)
     xe_va, xy_va = gpu.normalised(va, cfg.normalizer, stats)
     batch = cfg.batch_size(fold.cell)

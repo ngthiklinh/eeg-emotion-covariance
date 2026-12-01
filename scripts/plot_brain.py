@@ -31,13 +31,14 @@ import numpy as np
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
+import figstyle  # noqa: E402
 sys.path.insert(0, os.path.join(_HERE, "..", "src"))
 
 from seedvii.config import INV_EMOTION_MAP, N_CLASSES  # noqa: E402
 from seedvii.montage import load_locs  # noqa: E402
 
-COL_W = 3.45
-PAGE_W = 7.16          # IEEE two-column text width, in inches
+COL_W = figstyle.COL_W
+PAGE_W = figstyle.PAGE_W
 N_CHAN = 62
 BANDS = ("delta", "theta", "alpha", "beta", "gamma")
 BAND_HZ = ("1–4 Hz", "4–8 Hz", "8–14 Hz", "14–31 Hz", "31–49 Hz")
@@ -52,7 +53,7 @@ GROUP_WHY = {"frontal": "eye blinks and movements",
 #: Landmarks, not a full montage. Twenty labels on a panel this size overlap
 #: into illegibility; eight spread-out ones orient a reader and leave the
 #: surface visible.
-LANDMARKS = ("FPZ", "F7", "F8", "T7", "T8", "CZ", "PZ", "OZ")
+LANDMARKS = ()   # none: any label inside the head sits on the map and hides it
 
 
 def feature_index(n_ch=N_CHAN):
@@ -267,33 +268,32 @@ def figure_scalp_bands(by_band, locs, path, groups=("frontal", "temporal"),
                    edgecolor="0.2", linewidths=0.35, zorder=3)
         for _, idx, gcolour in boxes:
             _group_box(ax, xy, idx, gcolour)
-        # Landmarks on the first panel only, and only eight of them: the first
-        # version labelled every electrode in both boxes and they overlapped
-        # into a smear.
+        # Optional landmark names on the first panel (off by default: labels
+        # inside the head cover the map they are meant to locate).
         if annotate and k == 0:
             want = {l.upper() for l in LANDMARKS}
             for i, e in enumerate(locs):
                 if e.label.upper() not in want:
                     continue
-                ax.annotate(e.label, xy[i], fontsize=4.0, ha="center",
+                ax.annotate(e.label, xy[i], fontsize=5.5, ha="center",
                             va="center", color="0.1", zorder=6,
                             bbox=dict(boxstyle="round,pad=0.10", fc="white",
                                       ec="none", alpha=0.8))
         _head(ax, lw=0.8)
-        ax.set_title(f"{name.capitalize()}\n{hz}", fontsize=7.5, color=colour,
+        ax.set_title(f"{name.capitalize()}\n{hz}", fontsize=7, color="0.1",
                      pad=3)
 
     handles = [Line2D([], [], color=c, lw=1.1,
                       label=f"{g.capitalize()} sites ({GROUP_WHY.get(g, '')})".replace(" ()", ""))
                for g, _, c in boxes]
-    axes[0].legend(handles=handles, fontsize=5.8, frameon=False,
+    axes[0].legend(handles=handles, fontsize=5.5, frameon=False,
                    loc="upper left", bbox_to_anchor=(-0.08, 0.02), ncol=1,
                    handlelength=1.2, handletextpad=0.4, labelspacing=0.35)
     cb = fig.colorbar(im, ax=axes, fraction=0.016, pad=0.012,
                       ticks=[levels[0], centre, levels[-1]])
     cb.ax.set_yticklabels(["below\naverage", "average", "above\naverage"],
                           fontsize=6)
-    cb.set_label("how well a site separates emotions", fontsize=6.6)
+    cb.set_label("how well a site separates emotions", fontsize=6)
     fig.savefig(path)
     plt.close(fig)
 
@@ -367,7 +367,7 @@ def figure_circle(by_band, locs, path, top=10):
     ax.scatter(xy[:, 0], xy[:, 1], s=7, color="0.2", zorder=3)
     for k, e in enumerate(locs):
         a = ang[k]
-        ax.text(1.07 * xy[k, 0], 1.07 * xy[k, 1], e.label, fontsize=5.0,
+        ax.text(1.07 * xy[k, 0], 1.07 * xy[k, 1], e.label, fontsize=5.5,
                 ha="left" if -90 < a < 90 else "right", va="center",
                 rotation=a if -90 < a < 90 else a + 180, rotation_mode="anchor")
     ax.set_xlim(-1.35, 1.35)
@@ -377,7 +377,7 @@ def figure_circle(by_band, locs, path, top=10):
     if len(by_band) > 1:
         ax.legend(handles=[Line2D([0], [0], color=c, lw=1.6, label=nm)
                            for c, nm in zip(BAND_COLOUR, BANDS)],
-                  fontsize=5.6, frameon=False, ncol=5, loc="lower center",
+                  fontsize=5.5, frameon=False, ncol=5, loc="lower center",
                   handlelength=1.1, columnspacing=.9, handletextpad=.35,
                   bbox_to_anchor=(0.5, -0.02))
     fig.tight_layout(pad=0.2)
@@ -421,20 +421,20 @@ def figure_emotions(de, cov, path):
     ax.bar(x + 0.2, cov, width=0.4, label="Covariance", color="#C92A2A",
            edgecolor="#5A1111", linewidth=0.5)
     for xi, (d, c) in enumerate(zip(de, cov)):
-        ax.text(xi + 0.2, c + 1.2, f"+{c - d:.0f}", fontsize=5.6, ha="center",
+        ax.text(xi + 0.2, c + 1.2, f"+{c - d:.0f}", fontsize=5.5, ha="center",
                 color="#5A1111")
     ax.axhline(100.0 / N_CLASSES, color="0.4", lw=0.8, ls=(0, (3, 2)))
     # Right end, inside a widened axis: at the left it sat on the first bar,
     # and hard against the right edge the axes box clipped it.
     ax.set_xlim(-0.75, N_CLASSES - 0.1)
-    ax.text(N_CLASSES - 0.2, 100.0 / N_CLASSES + 1.5, "chance", fontsize=6.5,
+    ax.text(N_CLASSES - 0.2, 100.0 / N_CLASSES + 1.5, "chance", fontsize=6,
             ha="right", va="bottom", color="0.3")
     ax.set_xticks(x)
-    ax.set_xticklabels(names, fontsize=6.5, rotation=20, ha="right")
+    ax.set_xticklabels(names, fontsize=6, rotation=20, ha="right")
     ax.set_ylabel("accuracy (%)", fontsize=7)
     ax.tick_params(axis="y", labelsize=7)
     # Above the axes: inside, it landed on the tallest pair's gain label.
-    ax.legend(fontsize=6.5, frameon=False, ncol=2, loc="lower left",
+    ax.legend(fontsize=6, frameon=False, ncol=2, loc="lower left",
               bbox_to_anchor=(0, 1.01), handlelength=1.2, columnspacing=1.2)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
@@ -462,12 +462,7 @@ def main(argv=None):
     # wide, which is what makes a PNG preview look soft.
     # STIXGeneral ships with matplotlib, so the server, which has no Times New
     # Roman, sets the same Times-like text as the other figures.
-    matplotlib.rcParams.update({"font.family": "serif",
-                                "font.serif": ["Times New Roman", "STIXGeneral",
-                                               "DejaVu Serif"],
-                                "pdf.fonttype": 42,
-                                "savefig.bbox": "tight", "savefig.dpi": 300,
-                                "figure.dpi": 300})
+    figstyle.apply()
 
     z = np.load(args.cache)
     T, y, subj = z["T"], z["y"], z["subj"]

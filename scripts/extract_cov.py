@@ -62,7 +62,10 @@ CONTROLS = ("none", "project", "shuffle")
 #:   nolog    the covariance vectorised WITHOUT the matrix logarithm, so the
 #:            features live on the curved manifold instead of its tangent
 #:            space. Tests whether that step matters or is ceremony.
-VARIANTS = ("full", "offdiag", "nolog")
+#:   corr     (PREREG A9, Part 2) each band's matrix scaled to a correlation
+#:            matrix before shrinkage and the logarithm, so channel power is
+#:            gone and only coupling is left.
+VARIANTS = ("full", "offdiag", "nolog", "corr")
 
 
 def projection(n_ch, wide, seed):
@@ -74,7 +77,7 @@ def projection(n_ch, wide, seed):
 
 def apply_variant(cov, vec, variant, n_ch):
     """One ablation of the representation, at the shape the model already takes."""
-    if variant == "full":
+    if variant in ("full", "corr"):      # corr acts before the logarithm
         return vec
     if variant == "offdiag":
         out = vec.reshape(len(cov), -1).copy()
@@ -189,7 +192,7 @@ def cov_features(sig, n_win, shrinkage=SHRINKAGE, control="none", seed=0,
     for i, win in enumerate(raw):
         if rng is not None:
             win = win[rng.permutation(n_ch)]
-        cov = band_covariance(win, shrinkage)
+        cov = band_covariance(win, shrinkage, correlation=(variant == "corr"))
         if base is not None:
             cov = whiten(cov, base)
         vec = tangent(cov).reshape(5, per_band)
@@ -320,6 +323,9 @@ def main(argv=None):
         tag += "b" + "".join(str(b + 1) for b in sorted(bands))
     if args.variant != "full":
         tag += args.variant
+    if args.variant == "corr" and (args.tangent_at != "identity"
+                                   or args.control != "none"):
+        sys.exit("--variant corr is defined at the identity, without a control")
     keep, drop_tag = channel_keep(args.drop, args.montage, args.channels)
     tag += drop_tag + crop_tag(args.last_seconds)
     if args.tangent_at != "identity":

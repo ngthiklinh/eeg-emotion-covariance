@@ -376,3 +376,122 @@ to the number of clips per emotion (it changes the classes or the cells).
 Every row is reported whatever it shows. In the paper the rows go to the
 Discussion and the supplementary material; none changes Table I or the
 abstract's headline numbers.
+
+### A9, 2026-12-01: three checks asked for by a review (exploratory)
+
+Added after every result above was read, at the author's request, before any
+of these jobs ran and before the code they need is written. All three come from
+a review of the manuscript, so they are post hoc. Three parts, each with its
+own reading; every number is reported whatever it shows.
+
+**Part 1. Normaliser fitted without the withheld clips (`S3p`, `S4`).**
+The `per_session` normaliser computes each (subject, session) mean and std over
+all of that session's windows once, before a fold's clips are split
+(`train.py`, `_per_session_stats`). In `S4` the training subjects' statistics
+therefore include their windows of the withheld clips (no labels), and the
+held-out subject's include its scored windows. Two arms, both cells, both
+representations:
+
+- N1, `per_session_trainclips` (new): the same per-(subject, session)
+  statistics, computed only on windows whose clip is in the fold's
+  `train_clips`, for every subject including the held-out one, and applied to
+  all of that subject's windows. This removes the withheld-clip path and
+  changes nothing else, so it is the primary arm.
+- N2, `fit_train` (existing): one mean and std over the training windows
+  (training subjects, training clips), applied to every subject. This also
+  drops per-session alignment, so a change under N2 is not attributed to the
+  withheld clips alone.
+
+Code before any job: N1 as a new value of `--normalizers`, with tests that (a)
+no window of a clip outside `train_clips` enters any statistic, and (b) with
+`train_clips` equal to all clips N1 reproduces `per_session` exactly.
+
+Design: each dataset's existing matched-cell configuration (SEED-VII position
+9, d_e 64, lr 3e-5, wd 1e-4; FACED and EmoEEG-MC their `FROZEN.md` lines),
+seeds 0, 1, 2, all rounds, the same folds. Reference rows, no new jobs: the
+`per_session` runs in `results/paper_src` (`kdg_base`, `covg`, `port/*/de_pair`,
+`port/*/cov_pair`).
+
+Reading, paired over subjects, established as in Questions:
+
+- per arm, cell and dataset: DE, covariance, and Δ = covariance − DE;
+- Δ(arm) − Δ(per_session) in `S4`, the change the normaliser makes to the gain;
+- the film-level reading of `read_clip_gain.py` on the N1 runs.
+
+Fixed now: N1's `S4` rows are added to Table 1 beside the `per_session` rows.
+If N1's `S4` Δ on a dataset is not established where `per_session`'s was, the
+abstract, contributions and conclusion state the unseen-clip claim for that
+dataset as not established. N2 goes to the supplementary material.
+
+**Part 2. Correlation before the logarithm (`S3`).**
+After the matrix logarithm every entry depends on the whole matrix, so the
+`offdiag` row of the ablation does not separate coupling between channels from
+the power of each channel. New variant `corr` of `extract_cov.py`: each band's
+covariance is scaled to a correlation matrix (D^-1/2 C D^-1/2) before
+shrinkage and the logarithm; everything else as in `full`. Test before any job:
+every `corr` matrix has a unit diagonal before shrinkage and is invariant to
+rescaling any channel.
+
+Design: the ablation table's setting (cell `S3`, one fixed configuration per
+dataset as in A1/A3, seeds 0, 1, 2, all subjects), covariance `corr` only.
+Reference rows, no new jobs: the ablation's DE and `full` rows.
+
+Reading: `corr` − DE and `corr` − `full`, paired over subjects. "Coupling
+alone carries the gain" if `corr` − DE is established above 0 and `corr` −
+`full` is not established below 0. If `corr` − `full` is established below 0,
+channel power contributes; both are reported in the ablation table.
+
+**Part 3. Which part of the 30 s crop lowers the gain (`S3`, SEED-VII).**
+A8's crop changed the training signal and the scored part of each clip at
+once. Here features are extracted on the whole clip (LDS over the whole clip),
+and windows are selected after windowing, so the scored windows are identical
+across rows:
+
+- R0, reference, no new jobs: train all windows, score all windows (A8's
+  reference, g = +14.07).
+- R1: train all windows, score the last 7 windows of each clip.
+- R2: train the last 7 windows of each clip, score the last 7.
+- R3: train 7 windows per clip spread evenly over the clip
+  (`numpy.round(numpy.linspace(0, n - 1, 7))`), score the last 7.
+
+7 windows is the count A8's 30 s crop left per clip. A clip with fewer than 7
+windows keeps all of them in every row. Code before any job: window selection
+by position for the training and the test split separately, with tests that
+the scored windows are the same in R1, R2 and R3, and that R2 and R3 train on
+the same number of windows.
+
+Design: SEED-VII, position 9, seeds 0, 1, 2, 20 subjects, both
+representations. Training subjects' validation windows follow the training
+rule of the row.
+
+Reading, g = covariance − DE in each row, Δg paired over subjects:
+
+- R1 − R0: the effect of which part of the clip is scored;
+- R3 − R1: the effect of training on 7 windows instead of all, positions
+  spread over the clip;
+- R2 − R3: the effect of where the 7 training windows lie, at equal count.
+
+A part "lowers the gain" only if its Δg is established below 0. LDS over the
+whole clip differs from A8's crop (LDS over the cropped signal), so R2 is
+close to, not equal to, A8's crop row; the difference is reported.
+
+**Cost**, from the `seconds` of the reference runs (one GPU):
+
+| part | jobs | estimate |
+|---|---|---|
+| 1, N1, all three datasets | as the reference pairs | about 65 h |
+| 1, N2, all three datasets | as the reference pairs | about 65 h |
+| 2, `corr`, three datasets | `S3`, one configuration | a few hours |
+| 3, SEED-VII | `S3`, three rows × two inputs | a few hours |
+
+If the cost is too high, the author picks one of: N2 on SEED-VII only (about
+31 h), or N1 and N2 on seed 0 only (about a third). The choice is recorded
+here, dated, before the jobs run.
+
+Chosen by the author, 2026-12-01, before any job: N1 on all three datasets,
+N2 on SEED-VII only (about 96 h in all); Parts 2 and 3 as written.
+
+Not run: a mixed-effects model with random effects for subjects and clips (the
+two-way bootstrap of `read_clip_gain.py` stands in for it), and the
+self-rating analysis (SEED-VII's ratings are recalled; it may follow as a
+separate amendment).
