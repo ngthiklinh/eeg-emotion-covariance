@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seedvii"
+version = "0.1.0"
+description = "Leakage-free cross-subject / cross-stimulus harness for SEED-VII"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pandas>=2.0",
+    "torch>=2.0",
+    "timm>=0.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4"]
+
+[project.scripts]
+seedvii-run = "seedvii.runner:main"
+seedvii-stats = "seedvii.stats:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+filterwarnings = ["ignore:.*unverified instantiation.*:RuntimeWarning"]
+
+[tool.setuptools.package-data]
+seedvii = ["clip_tables/*.tsv", "clip_tables/*.txt"]
