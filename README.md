@@ -1,5 +1,10 @@
 # eeg-emotion-covariance
 
+The manuscript that uses this code, *Spatial Covariance Representation for
+Cross-Subject EEG Emotion Recognition on Seen and Unseen Stimuli* (under review
+at Journal of Neural Engineering), is in [`paper/manuscript.pdf`](paper/manuscript.pdf).
+The reported results come from the code at tag `v1.0`.
+
 This repository is a harness for comparing EEG feature representations under a
 fixed model and a fixed evaluation protocol. Every result is a pair of runs that
 differ only in the input feature: differential entropy (DE), or band-wise
@@ -41,6 +46,7 @@ scripts/
   reproduce.sh      the runs behind each result, with the reader for each
   frozen.md         the fixed configuration used for the matched cells
 readings/           final readings, one file per analysis
+paper/              the manuscript (PDF)
 tests/              unit tests (pytest)
 ```
 
